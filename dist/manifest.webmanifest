@@ -1,0 +1,9 @@
+{
+  "id":"./","scope":"./","start_url":"./","display":"standalone",
+  "lang":"ru","name":"Рядом — календарь беременности","short_name":"Рядом",
+  "background_color":"#f9f8fd","theme_color":"#f9f8fd",
+  "icons":[
+    {"src":"assets/icon192.png","sizes":"192x192","type":"image/png"},
+    {"src":"assets/icon512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}
