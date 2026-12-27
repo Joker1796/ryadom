@@ -89,7 +89,7 @@ main{margin:28px auto 0;padding-bottom:26px}
 .card{background:var(--paper);border:1px solid var(--line);border-radius:24px;padding:25px 29px;min-width:0;box-shadow:var(--shadow)}
 .card>.spread{min-height:39px}
 .link{font-size:14px;color:var(--purple);min-height:38px}
-.small,.tiny,small{font-size:14px}
+.tiny,small{font-size:14px}
 small,.tiny{color:var(--muted);font-weight:400}
 .tip{display:flex;gap:15px;margin-top:18px}
 .tip+.tip{margin-top:20px}
@@ -167,8 +167,6 @@ dialog::backdrop{background:#2c183e57;backdrop-filter:blur(5px)}
 .sheet{padding:23px 28px 28px}
 .sheet-head .icon{background:var(--bg)}
 .sheet-head{margin-bottom:19px}
-.sheet a,.card a{display:inline;color:var(--purple);font-size:14px}
-.sheet a .ic,.card a .ic{display:inline-block;vertical-align:middle;margin-left:6px}
 .field,legend{display:block;font-weight:500;color:var(--text);font-size:14px}
 .field,fieldset{margin:16px 0;min-width:0;border:none}
 fieldset .moods{margin:12px -5px}
@@ -188,7 +186,7 @@ ul{padding-left:23px}
 #warning{padding:12px;color:#a4334d;text-align:center}
 @media(hover:hover){
  nav a:hover,.icon:hover,.primary:hover,.soft:hover,.weekbar .week:hover:before{filter:brightness(.95)}
- .link:hover,.sheet a:hover,.card a:hover{text-decoration:underline;text-underline-offset:3px}
+ .link:hover{text-decoration:underline;text-underline-offset:3px}
  .moodChoice:hover svg{transform:translateY(-4px)}
  .visitrow:hover,.entry:hover{color:var(--purple)}
  .calendar button:not(.active):hover{background:var(--lilac)}
@@ -265,7 +263,6 @@ ul{padding-left:23px}
  .tip+.tip{margin-top:17px}
  .moodChoice svg{width:40px}
  .moods{margin:20px -8px}
- .small{font-size:13px;gap:5px}
  .tiny{font-size:13px}
  h2{font-size:26px}
  .calendar button{min-height:47px}
@@ -287,7 +284,6 @@ ul{padding-left:23px}
  .hero{padding-inline:14px}
  .weekbar{margin-inline:-8px}
  .twins{grid-template-columns:100%}
- .small .ic{display:none}
  .legend{gap:4px;font-size:12px}
  .sheet{padding-inline:16px}
  .page-title h1{font-size:33px}
@@ -300,8 +296,6 @@ ul{padding-left:23px}
 .daily{display:flex;gap:16px;margin-top:var(--space);background:#f0eafd;padding:23px 28px;border-radius:21px}
 .daily .badge{background:#fff}
 .daily p{margin:3px 0 0}
-.daily a{display:inline;white-space:nowrap;font-size:14px}
-.daily a .ic{display:inline;vertical-align:middle;margin-left:4px}
 @media(min-width:801px){.fruitbox{padding-right:17%}}
 @media(max-width:800px){
  .journal .stack{display:contents}

@@ -10,15 +10,11 @@ const ic=(name,size=20)=>`<svg aria-hidden="true" class="ic" width="${size}" hei
 const button=(action,label,cls='',attrs='')=>`<button type="button" data-act="${action}" class="${cls}" ${attrs}>${label}</button>`
 const tool=(action,icon,label,cls='')=>button(action,ic(icon),'icon '+cls,`aria-label="${label}" title="${label}"`)
 const plusButton=(action,title)=>button(action,ic('plus',18)+title,'primary')
-const ext=(url,label)=>`<a target="_blank" rel="noreferrer noopener" href="${esc(url)}">${label}${ic('external-link',14)}</a>`
 const fmt=(d,year=false)=>new Date(d).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:year?'numeric':undefined,timeZone:'UTC'}).replace(' г.','')
 const ru=n=>n.toLocaleString('ru-RU')
 const weekName=w=>`${w} ${plural(w,'неделя','недели','недель')}`
 const dateLine=n=>`${n} ${plural(n,'день','дня','дней')}`
 const nav=[['today','house','Сегодня'],['calendar','calendar-days','Календарь'],['journal','book-heart','Дневник'],['birth','shopping-bag','К родам']]
-const labour='https://www.nhs.uk/pregnancy/labour-and-birth/signs-that-labour-has-begun/'
-const movements='https://www.nhs.uk/pregnancy/keeping-well/your-babys-movements/'
-const bagSource='https://www.nhs.uk/best-start-in-life/pregnancy/preparing-for-labour-and-birth/hospital-bag-checklist/'
 const help=()=>button('help',ic('heart-pulse',18)+'Когда нужна помощь','link')
 let d=today(),selected=d,month=d.slice(0,7)+'-01', preview=null, dateChosen=false, filter='all'
 let offline=false, toastID, importData, canWrite=true
@@ -110,7 +106,7 @@ function hero(){
 }
 function learnCard(){
   const w=viewed(),item=weeks[w]
-  return `<section class="card learn"><div class="spread"><h2>${preview===null?'На этой неделе':weekName(w)}</h2>${item?button('source',ic('book-open',17)+'Источники','link small'):''}</div>
+  return `<section class="card learn"><h2>${preview===null?'На этой неделе':weekName(w)}</h2>
   ${item?`<div class="tip"><div class="badge">${ic('baby',23)}</div><div><h3>Малыш</h3><p>${item.baby}</p></div></div>
     <div class="tip"><div class="badge pink">${ic('heart',22)}</div><div><h3>Мама</h3><p>${item.mother}</p></div></div>`:
     `<p>В справочнике есть материалы с 4 до 41 недели. ${w>=42?'Свяжитесь с врачом для уточнения дальнейшего наблюдения.':'Выберите неделю, чтобы посмотреть, как будет развиваться малыш.'}</p>${button('settings','Уточнить дату родов','soft')}`}
@@ -159,9 +155,8 @@ const tips=[
   ['Если что-то тревожит, скажите об этом близкому человеку или врачу. Эмоциональное самочувствие тоже важно.',22]
 ]
 function tipCard(){
-  const [text,key]=tips[Math.abs(daysBetween(d,'2026-01-01'))%tips.length]
-  const url=key==='exercise'?'https://www.nhs.uk/pregnancy/keeping-well/exercise/':weeks[key]?.url
-  return `<section class="daily"><div class="badge">${ic('flower-2',24)}</div><div><h3>${url?'Совет дня':'Идея на сегодня'}</h3><p>${text} ${url?ext(url,'NHS'):''}</p></div></section>`
+  const [text,reference]=tips[Math.abs(daysBetween(d,'2026-01-01'))%tips.length]
+  return `<section class="daily"><div class="badge">${ic('flower-2',24)}</div><div><h3>${reference?'Совет дня':'Идея на сегодня'}</h3><p>${text}</p></div></section>`
 }
 function home(){
   return hero()+`<div class="grid home">${learnCard()}${moodCard()}${upcoming()}${questions()}</div>${tipCard()}`
@@ -243,7 +238,7 @@ function birth(){
       <p id="packed">Собрано ${count} из ${s.bag.length}</p><progress max="${s.bag.length||1}" value="${count}"></progress>
       ${[...new Set(s.bag.map(o=>o.group))].map(g=>`<h3>${esc(g)}</h3>${s.bag.map((o,i)=>o.group===g?taskRow('bag',i,o):'').join('')}`).join('')}
       ${button('task:bag',ic('plus',17)+'Добавить вещь','link rowlink')}
-      <p class="tiny">Уточните список в своём роддоме. ${ext(bagSource,'Основа списка · NHS')}</p>
+      <p class="tiny">Уточните список в своём роддоме.</p>
     </section>
     <div class="stack clocks"><section class="card timer"><h2>Таймер схваток</h2>
       <div class="clock" id="clock">${timerDisplay()}</div>
@@ -253,7 +248,7 @@ function birth(){
       ${help()}
       ${s.timer.length?`<table><thead><tr><th>Начало</th><th>Длина</th><th>Интервал</th></tr></thead><tbody>${s.timer.map(({start,stop},i)=>`<tr><td>${new Date(start).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</td><td>${duration(stop-start)}</td><td>${i?duration(start-s.timer[i-1].start):'—'}</td></tr>`).reverse().join('')}</tbody></table>${button('clearTimer','Очистить замеры','link')}`:''}
     </section>
-    <section class="card"><h2>Когда звонить</h2><p>Если отошли воды, есть кровотечение, малыш двигается меньше обычного или есть признаки родов до 37 недель, сразу звоните в роддом. Не ждите результата таймера.</p>${ext(labour,'NHS · Начало родов')}</section>
+    <section class="card"><h2>Когда звонить</h2><p>Если отошли воды, есть кровотечение, малыш двигается меньше обычного или есть признаки родов до 37 недель, сразу звоните в роддом. Не ждите результата таймера.</p></section>
     </div></div>`
 }
 function render(){
@@ -313,12 +308,9 @@ function source(){
   sheet('Как читать данные',`<p>Рост и вес — ориентиры для срока ${weekName(w)}. Они не показывают индивидуальные размеры малыша и не заменяют УЗИ.</p>
     <h3>Длина и развитие</h3>
     <p>До 20 недель в этом справочнике указана длина от макушки до копчика, с 20 недель — до пяток. Из-за смены способа измерения в таблице заметен скачок. Сравнение с фруктами и овощами условное.</p>
-    ${ext(weeks[w].url,'NHS · '+weekName(w))}
     <h3>Примерный вес</h3>
     <p>Медиана расчётного веса при одноплодной беременности для целых недель с 14 по 40. Приведена общая таблица для обоих полов.</p>
-    ${ext(weightSource.url,weightSource.name)}
-    <p class="tiny">Kiserud и соавт., 2017. ${ext('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0')} · Выбрана колонка медиан.</p>
-    <p class="tiny">По ссылкам открываются оригиналы на английском. Для них нужен интернет.</p>`)
+    <p class="tiny">${weightSource.name}, 2017. Медианы массы приведены по лицензии CC BY 4.0.</p>`)
 }
 function helpSheet(){
   sheet('Когда нужна помощь',`<h3>Сразу свяжитесь с роддомом или врачом</h3>
@@ -327,8 +319,7 @@ function helpSheet(){
     <li>Есть признаки родов до 37 недель.</li>
     <li>Схватка длится больше двух минут или за десять минут произошло шесть схваток и больше.</li></ul>
     <p>Обращайтесь сразу, даже ночью. Если кажется, что малыш уже рождается и сильно хочется тужиться, вызывайте скорую помощь.</p>
-    <p>Список неполный. Если что-то беспокоит, обратитесь за медицинской помощью.</p>
-    ${ext(labour,'NHS · Начало родов')}<br>${ext(movements,'NHS · Шевеления малыша')}`)
+    <p>Список неполный. Если что-то беспокоит, обратитесь за медицинской помощью.</p>`)
 }
 function settings(){
   sheet('Настройки',
@@ -342,7 +333,7 @@ function settings(){
     <div class="files">${button('export',ic('download',16)+'Сохранить копию','soft')}${button('import',ic('upload',16)+'Загрузить','soft')}</div>
     <input id="upload" type="file" accept="application/json,.json" hidden>
     <h3>Работа без сети</h3>
-    <p class="tiny" id="offline">${offline?'Календарь, иллюстрации и записи доступны офлайн.':'Для первого запуска откройте приложение с интернетом по HTTPS или на localhost и дождитесь готовности.'} Внешние источники открываются через интернет.</p>
+    <p class="tiny" id="offline">${offline?'Календарь, иллюстрации и записи доступны офлайн.':'Для первого запуска откройте приложение с интернетом по HTTPS или на localhost и дождитесь готовности.'}</p>
     <details><summary>Как установить на iPhone</summary><p>Откройте адрес приложения по HTTPS в Safari. Нажмите «Поделиться», «На экран Домой», затем «Добавить». Один раз запустите с иконки при наличии интернета. Введите свои данные уже в установленном приложении.</p></details>
     <p class="tiny">Информация справочная. Индивидуальные рекомендации и план наблюдения обсудите с врачом.</p>
     ${button('reset','Удалить мои данные и вернуть демо','danger')}`)
@@ -350,7 +341,7 @@ function settings(){
 function dueFields(last=false){
   return field(last?'Первый день последней менструации':'Предполагаемая дата родов', 'date',
     data.demo?'':last?plus(s.due,-280):s.due,`type="date" required min="${plus(d,last?-300:-20)}" max="${plus(d,last?0:280)}"`)+
-    (last?`<p class="tiny">Предварительный расчёт на основе 28-дневного цикла. Если срок уточнили по УЗИ, выберите дату от врача. ${ext('https://www.nhs.uk/pregnancy/finding-out/due-date-calculator/','NHS')}</p>`:'')
+    (last?`<p class="tiny">Предварительный расчёт на основе 28-дневного цикла. Если срок уточнили по УЗИ, выберите дату от врача.</p>`:'')
 }
 function confirmAction(title,detail,label,action){
   sheet(title,`<p>${detail}</p><div class="actions">${button('close','Отмена','soft')}${button(action,label,'primary')}</div>`)
@@ -516,7 +507,7 @@ if('serviceWorker' in navigator){
     channel.port1.onmessage=({data:ok})=>{
       offline=ok
       if(offline&&$('.status'))$('.status').innerHTML=ic('cloud-check',17)+'Доступно офлайн'
-      if(offline&&$('#offline'))$('#offline').textContent='Календарь, иллюстрации и записи доступны офлайн. Ссылки на источники требуют интернета.'
+      if(offline&&$('#offline'))$('#offline').textContent='Календарь, иллюстрации и записи доступны офлайн.'
     }
     worker.postMessage('verify',[channel.port2])
   }).catch(()=>warn('Не удалось включить офлайн-режим. При подключении к сети откройте приложение ещё раз.'))

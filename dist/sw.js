@@ -1,4 +1,4 @@
-const VERSION = 'ryadom-3'
+const VERSION = 'ryadom-4'
 const files = [
   './','./index.html','./app.js','./model.js','./style.css','./weeks.js','./weights.js','./icons.js','./manifest.webmanifest',
   './assets/bloom.svg','./assets/field.webp','./assets/icon180.png','./assets/icon192.png','./assets/icon512.png',
