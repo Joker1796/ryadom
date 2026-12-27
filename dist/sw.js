@@ -1,6 +1,6 @@
-const VERSION = 'ryadom-4'
+const VERSION = 'ryadom-6'
 const files = [
-  './','./index.html','./app.js','./model.js','./style.css','./weeks.js','./weights.js','./icons.js','./manifest.webmanifest',
+  './','./index.html','./app.js','./model.js','./sync.js','./style.css','./weeks.js','./weights.js','./icons.js','./manifest.webmanifest',
   './assets/bloom.svg','./assets/field.webp','./assets/icon180.png','./assets/icon192.png','./assets/icon512.png',
   ...Array.from({length:36},(_,i)=>'./assets/'+(i+6)+'.webp'),
   ...['latin','cyrillic'].flatMap(sub=>['inter-400','inter-500','inter-600','garamond-600'].map(font=>'./fonts/'+font.replace('-','-'+sub+'-')+'.woff2'))

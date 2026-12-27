@@ -303,3 +303,11 @@ ul{padding-left:23px}
  .daily{gap:11px;padding:18px}
 }
 @media(max-width:365px){.measure{font-size:13px}.sub span:last-child .ic{display:none}}
+
+.cloud-box{background:var(--lilac);border-radius:18px;padding:17px 18px;margin:16px 0}
+.cloud-box h3{display:flex;align-items:center;gap:9px;margin:0;color:#60389c}
+.cloud-box p{margin:8px 0 12px}
+.cloud-box .soft{background:var(--paper)}
+.cloud-box .link{display:flex;width:100%}
+.cloud-button.problem{color:#a03254;background:#fcedf2}
+#recovery-code{font:14px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}

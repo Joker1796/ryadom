@@ -1,5 +1,6 @@
 import {weeks} from './weeks.js'
 import {weights,weightSource} from './weights.js'
+import {newId,withIds,same,reconcile,endpointId,request,parseCode,recoveryCode,makeKey,exchange,validCloudProfile} from './sync.js'
 import {icons} from './icons.js'
 import {today,validDate,plus,daysBetween,gestation,plural,moods,duration,isProfile,sample,initial} from './model.js'
 
@@ -19,16 +20,23 @@ const help=()=>button('help',ic('heart-pulse',18)+'Когда нужна пом�
 let d=today(),selected=d,month=d.slice(0,7)+'-01', preview=null, dateChosen=false, filter='all'
 let offline=false, toastID, importData, canWrite=true
 const KEY='ryadom.v1'
-let data={demo:true,profile:sample(d)}
+let data={demo:true,profile:sample(d)}, stored=null
+let busy=false, syncError='', pendingConflict, syncController, deferred=false, draft, retrySoon=false
 function warn(text){
   $('#warning').textContent=text
   $('#warning').hidden=false
 }
 try{
-  const saved=localStorage.getItem(KEY)
-  if(saved){
-    const parsed=JSON.parse(saved)
+  stored=localStorage.getItem(KEY)
+  if(stored){
+    const parsed=JSON.parse(stored)
     if(typeof parsed.demo!=='boolean'||!isProfile(parsed.profile))throw Error()
+    if(parsed.cloud){
+      const c=parsed.cloud
+      parseCode(recoveryCode(c))
+      if(parsed.demo||!validCloudProfile(parsed.profile)||!Number.isSafeInteger(c.rev)||c.rev<0||
+          !validCloudProfile(c.base))throw Error()
+    }
     data=parsed
   }
 }catch{
@@ -43,11 +51,27 @@ function message(text){
   clearTimeout(toastID)
   toastID=setTimeout(()=>box.hidden=true,2700)
 }
-function save(text){
-  if(canWrite){
-    try{localStorage.setItem(KEY,JSON.stringify(data)); if(text)message(text)}
-    catch{warn('Не удалось сохранить изменения. Выгрузите копию в настройках перед закрытием приложения.')}
+function persist(next){
+  if(!canWrite)return false
+  try{
+    if(localStorage.getItem(KEY)!==stored){
+      warn('Дневник изменён в другом окне. Сохраните копию своих правок и откройте приложение заново.')
+      canWrite=false
+      return false
+    }
+    const value=JSON.stringify(next)
+    localStorage.setItem(KEY,value)
+    stored=value
+    return true
+  }catch{
+    warn('Не удалось сохранить изменения на устройстве. Выгрузите копию в настройках.')
+    return false
   }
+}
+function save(text){
+  if(!persist(data)){paintCloud();return}
+  if(text)message(text)
+  if(data.cloud)syncNow()
 }
 const current=()=>gestation(s.due,d)
 const viewed=()=>preview??current().week
@@ -254,7 +278,7 @@ function birth(){
 function render(){
   header.innerHTML=`<div class="headwrap"><a class="brand" href="#today"><img alt="" src="./assets/bloom.svg">Рядом</a>
     <nav aria-label="Основные разделы">${nav.map(([id,icon,name])=>`<a href="#${id}" ${id===page()?'aria-current="page"':''}>${ic(icon,20)}${name}${id==='birth'&&s.running?'<b></b>':''}</a>`).join('')}</nav>
-    <div class="settings">${data.demo?button('settings','Демо','demo','aria-label="Демо. Настроить срок"'):''}${tool('settings','settings','Настройки')}</div></div>`
+    <div class="settings">${data.cloud?cloudIcon():''}${data.demo?button('settings','Демо','demo','aria-label="Демо. Настроить срок"'):''}${tool('settings','settings','Настройки')}</div></div>`
   main.innerHTML=({today:home,calendar,journal,birth})[page()]()+`<footer>${help()}${button('settings',ic(offline?'cloud-check':'settings-2',17)+(offline?'Доступно офлайн':'Настройки и данные'),'link status')}</footer>`
   document.title=nav.find(n=>n[0]===page())[2]+' · Рядом'
 }
@@ -321,13 +345,204 @@ function helpSheet(){
     <p>Обращайтесь сразу, даже ночью. Если кажется, что малыш уже рождается и сильно хочется тужиться, вызывайте скорую помощь.</p>
     <p>Список неполный. Если что-то беспокоит, обратитесь за медицинской помощью.</p>`)
 }
+function needsUpload(){
+  return data.cloud&&(!data.cloud.rev||!same(data.cloud.base,s))
+}
+function cloudText(){
+  if(!canWrite)return 'Сохранение приостановлено'
+  if(pendingConflict)return 'Есть разные версии записей'
+  if(syncError)return syncError+(needsUpload()?' Есть неотправленные правки.':'')
+  if(busy)return 'Синхронизация…'
+  if(deferred)return 'Обновим после закрытия формы'
+  if(needsUpload())return 'Есть неотправленные правки'
+  const at=data.cloud?.at
+  return at?'Синхронизировано · '+new Date(at).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Ждём подключения'
+}
+function cloudIcon(){
+  const icon=syncError||pendingConflict||!canWrite?'cloud-off':busy||needsUpload()?'refresh-cw':'cloud-check'
+  return tool('cloudStatus',icon,'Google Таблицы. '+esc(cloudText()),'cloud-button '+(icon==='cloud-off'?'problem':''))
+}
+function cloudSettings(){
+  return `<div class="cloud-box"><h3>${ic('cloud-check',20)} Google Таблицы</h3>
+    <p class="tiny" id="cloud-state" role="status">${data.cloud?esc(cloudText()):'Сохраняйте дневник автоматически и открывайте его на другом телефоне. Записи шифруются перед отправкой.'}</p>
+    ${data.cloud?button('cloudStatus','Управление синхронизацией','link'):
+    (data.demo?'<p class="tiny">Чтобы начать с нуля, сначала укажите дату родов выше.</p>':button('cloud','Подключить таблицу','soft wide'))+
+    button('restore','Восстановить по коду','link')}
+  </div>`
+}
+function paintCloud(){
+  if(!data.cloud)return
+  const icon=$('.cloud-button')
+  if(icon)icon.outerHTML=cloudIcon()
+  const state=$('#cloud-state')
+  if(state)state.textContent=cloudText()
+  const btn=$('#sync-button')
+  if(btn){
+    btn.disabled=busy
+    btn.dataset.act=pendingConflict?'conflict':'sync'
+    btn.textContent=pendingConflict?'Сравнить версии':busy?'Синхронизация…':'Синхронизировать сейчас'
+  }
+}
+function cloudStatus(){
+  sheet('Синхронизация',`<div class="cloud-box"><h3>${ic('cloud-check',20)} Google Таблицы</h3>
+    <p id="cloud-state" role="status">${esc(cloudText())}</p>
+    ${button('sync','Синхронизировать сейчас','primary wide','id="sync-button"')}</div>
+    <p>Изменения отправляются после сохранения. Без сети они остаются на телефоне до следующего подключения.</p>
+    <p class="tiny">На iPhone после закрытия приложения отправка может отложиться до следующего запуска.</p>
+    ${button('recovery','Код восстановления','soft wide')}
+    ${button('disconnect','Отключить на этом устройстве','danger wide')}`)
+  paintCloud()
+}
+function cloudForm(restore=false){
+  if(data.cloud||!canWrite)return
+  draft=null
+  const attrs='autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required'
+  if(restore){
+    sheet('Восстановить дневник',
+      '<p>Введите код из раздела «Синхронизация» на первом телефоне. Данные загрузятся из вашей таблицы.</p>'+
+      field('Код восстановления','code','',attrs+' type="password" placeholder="R1.…"'),
+      'restore','Найти дневник')
+  }else if(!data.demo){
+    sheet('Google Таблицы',
+      '<p>Для первого подключения нужны адрес приложения Apps Script «Рядом» и ключ из свойств скрипта.</p>'+
+      field('Адрес веб-приложения','url','',attrs+' type="url" placeholder="https://script.google.com/…/exec"')+
+      field('Ключ RYADOM_ACCESS','access','',attrs+' type="password"')+
+      '<p class="tiny">Используйте отдельный скрипт «Рядом». Финансовое приложение подключается к своей таблице.</p>',
+      'cloud','Проверить подключение')
+  }
+}
+async function prepareConnection(kind,get,form,fail){
+  if(data.cloud||!canWrite)return
+  const restore=kind==='restore'
+  if(!restore&&data.demo)return
+  const submit=form.querySelector('button[type=submit]')
+  submit.disabled=true
+  submit.textContent='Проверяем…'
+  const controller=new AbortController()
+  const timer=setTimeout(()=>controller.abort(),30000)
+  try{
+    const config=restore?parseCode(get('code')):{deployment:endpointId(get('url')),access:get('access'),key:makeKey()}
+    if(!/^[a-f0-9]{64}$/.test(config.access))throw Error('Нужен ключ RYADOM_ACCESS из свойств скрипта.')
+    const empty={...config,rev:0,base:null}
+    if(restore){
+      const result=await exchange(empty,null,controller.signal)
+      if(!result.received)throw Error('В таблице пока нет дневника. Дождитесь первой синхронизации.')
+      if(!panel.open||!form.isConnected)return
+      draft={demo:false,profile:structuredClone(result.base),cloud:{...config,rev:result.rev,base:result.base,at:Date.now()}}
+      confirmAction('Открыть дневник из Google?',`ПДР — ${fmt(result.base.due,true)}. Записей в дневнике — ${result.base.entries.length}. ${data.demo?'Примеры будут удалены.':'Данные этого устройства будут заменены. Сохраните их копию, если хотите оставить и эти записи.'} Синхронизация включится автоматически.`,'Восстановить','cloudEnable')
+    }else{
+      const result=await request(config,{rev:0},controller.signal)
+      if(result.rev!==0)throw Error('В таблице уже есть дневник. Выберите «Восстановить по коду».')
+      if(!panel.open||!form.isConnected)return
+      const profile=withIds(s)
+      draft={demo:false,profile,cloud:{...empty,base:structuredClone(profile)}}
+      showCode(empty,true)
+    }
+  }catch(error){
+    if(panel.open&&form.isConnected)fail(error.message)
+  }finally{
+    clearTimeout(timer)
+    submit.disabled=false
+    submit.textContent=restore?'Найти дневник':'Проверить подключение'
+  }
+}
+function showCode(config,first=false){
+  sheet('Код восстановления',`
+    <p>Сохраните этот код в менеджере паролей. С ним можно читать и менять дневник на другом телефоне. Без кода расшифровать таблицу не получится.</p>
+    <label class="field">Ваш личный код<textarea id="recovery-code" readonly rows="4" spellcheck="false" autocapitalize="none">${esc(recoveryCode(config))}</textarea></label>
+    ${button('copyCode','Скопировать код','soft wide')}
+    ${first?`<p class="tiny">После подключения срок, записи, вес, визиты, вопросы, список вещей и замеры схваток будут автоматически сохраняться в вашей Google Таблице в зашифрованном виде. На телефоне останется копия для работы без сети.</p>
+      ${button('cloudEnable','Код сохранён, подключить','primary wide')}`:''}`)
+}
+async function copyCode(){
+  const field=$('#recovery-code'), btn=$('[data-act="copyCode"]')
+  try{
+    await navigator.clipboard.writeText(field.value)
+    btn.textContent='Скопировано'
+  }catch{
+    field.focus();field.select()
+    btn.textContent='Выберите «Скопировать» в меню'
+  }
+}
+
+function describeChange(value){
+  if(value===undefined)return 'Запись удалена'
+  if(value===null)return 'Остановлена'
+  if(typeof value==='number')return new Date(value).toLocaleString('ru-RU')
+  if(typeof value==='string')return fmt(value,true)
+  if(value.start)return new Date(value.start).toLocaleString('ru-RU')+' · '+duration(value.stop-value.start)
+  return [value.date&&fmt(value.date,true),value.time,value.group,value.title,
+    typeof value.done==='boolean'?(value.done?'Выполнено':'Не выполнено'):'',
+    moods[value.mood],value.kg?ru(value.kg)+' кг':'',value.moment,value.note].filter(Boolean).join(' · ')
+}
+function resolveSheet(){
+  if(!pendingConflict)return
+  const {base}=pendingConflict
+  const {conflicts}=reconcile(data.cloud.base,s,base)
+  if(!conflicts.length){pendingConflict=null;panel.close();syncNow();return}
+  sheet('Две версии',`<p>Эти записи менялись на обоих устройствах. Выберите, какую версию оставить для всех указанных записей. Остальные изменения объединятся.</p>
+    ${conflicts.map(item=>`<div class="cloud-box"><h3>${esc(item.label)}</h3>
+      <p class="tiny">На телефоне</p><p class="note">${esc(describeChange(item.local))}</p>
+      <p class="tiny">В Google</p><p class="note">${esc(describeChange(item.remote))}</p></div>`).join('')}
+    ${button('export','Сохранить местную копию в файл','link')}
+    <div class="stack">${button('resolve:local','Оставить с телефона','soft wide')}${button('resolve:remote','Взять из Google','primary wide')}</div>`)
+}
+function applyRemote(result,choice){
+  const {profile,conflicts}=reconcile(data.cloud.base,s,result.base,choice)
+  if(conflicts.length&&!choice){pendingConflict=result;return}
+  const next={demo:false,profile:structuredClone(profile),cloud:{...data.cloud,rev:result.rev,base:result.base,at:Date.now()}}
+  if(!validCloudProfile(profile)||!persist(next))throw Error('Не удалось сохранить обновление. Сохраните копию в файл.')
+  data=next;s=data.profile;pendingConflict=null
+  render()
+}
+function resolveConflict(choice){
+  if(!pendingConflict)return
+  try{
+    applyRemote(pendingConflict,choice)
+    panel.close()
+    syncNow()
+  }catch(error){syncError=error.message;paintCloud()}
+}
+async function syncNow(){
+  if(!data.cloud||data.demo||!canWrite||pendingConflict)return
+  if(busy){retrySoon=true;return}
+  if(navigator.onLine===false){syncError='Нет сети. Повторим автоматически.';paintCloud();return}
+  busy=true;retrySoon=false;syncError='';paintCloud()
+  const controller=syncController=new AbortController()
+  const timer=setTimeout(()=>controller.abort(),30000)
+  const currentCloud=data.cloud
+  try{
+    const result=await exchange(currentCloud,structuredClone(s),controller.signal)
+    if(data.cloud!==currentCloud)return
+    if(result.received){
+      // При открытой форме индексы визитов и задач должны оставаться на месте.
+      if(panel.open&&!$('#sync-button')){deferred=true;return}
+      applyRemote(result)
+    }else if(result.rev===currentCloud.rev){
+      currentCloud.at=Date.now()
+    }else{
+      const next={...data,cloud:{...currentCloud,...result,at:Date.now()}}
+      if(!persist(next))throw Error('Не удалось сохранить состояние синхронизации.')
+      data=next
+    }
+    if(needsUpload()&&!pendingConflict)retrySoon=true
+  }catch(error){
+    if(data.cloud===currentCloud)syncError=error.message
+  }finally{
+    clearTimeout(timer)
+    busy=false;syncController=null;paintCloud()
+    if(retrySoon&&!syncError&&!deferred)syncNow()
+  }
+}
+
 function settings(){
   sheet('Настройки',
-    `<p>${data.demo?'Открыт деморежим с примерами записей. Укажите свою дату, чтобы начать с чистого дневника. Изменения в демо тоже будут удалены.':'Даты и записи хранятся в этом браузере на устройстве.'}</p>
+    `<p>${data.demo?'Открыт деморежим с примерами записей. Укажите свою дату, чтобы начать с чистого дневника. Изменения в демо тоже будут удалены.':data.cloud?'Дневник доступен на этом устройстве и синхронизируется с Google Таблицей.':'Даты и записи пока хранятся только на этом устройстве.'}</p>
     <label class="field">Как рассчитать срок<select name="method"><option value="due">По дате родов от врача</option><option value="last">По последней менструации</option></select></label>
     <div id="date-settings">${dueFields()}</div>`,
     'settings',data.demo?'Начать свой календарь':'Обновить срок','',
     `<div class="divider"></div>
+    ${cloudSettings()}
     <h3>Данные на устройстве</h3>
     <p class="tiny">Сохраните копию на случай очистки браузера. Файл содержит личные данные в открытом виде.</p>
     <div class="files">${button('export',ic('download',16)+'Сохранить копию','soft')}${button('import',ic('upload',16)+'Загрузить','soft')}</div>
@@ -336,7 +551,7 @@ function settings(){
     <p class="tiny" id="offline">${offline?'Календарь, иллюстрации и записи доступны офлайн.':'Для первого запуска откройте приложение с интернетом по HTTPS или на localhost и дождитесь готовности.'}</p>
     <details><summary>Как установить на iPhone</summary><p>Откройте адрес приложения по HTTPS в Safari. Нажмите «Поделиться», «На экран Домой», затем «Добавить». Один раз запустите с иконки при наличии интернета. Введите свои данные уже в установленном приложении.</p></details>
     <p class="tiny">Информация справочная. Индивидуальные рекомендации и план наблюдения обсудите с врачом.</p>
-    ${button('reset','Удалить мои данные и вернуть демо','danger')}`)
+    ${button('reset','Удалить данные с устройства и вернуть демо','danger')}`)
 }
 function dueFields(last=false){
   return field(last?'Первый день последней менструации':'Предполагаемая дата родов', 'date',
@@ -348,7 +563,7 @@ function confirmAction(title,detail,label,action){
 }
 function exportData(){
   const link=document.createElement('a')
-  link.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,...data})],{type:'application/json'}))
+  link.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,demo:data.demo,profile:data.profile})],{type:'application/json'}))
   link.download='ryadom-'+d+'.json'
   document.body.append(link)
   link.click()
@@ -356,12 +571,16 @@ function exportData(){
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
 }
 function replace(next){
+  if(!persist(next))return
+  syncController?.abort()
   data=next
   s=data.profile
-  save('Календарь обновлён')
+  syncError='';pendingConflict=null;deferred=false;draft=null
+  message('Календарь обновлён')
   month=d.slice(0,7)+'-01';selected=d;dateChosen=false;preview=null;filter='all'
   panel.close()
   navigate('today')
+  if(data.cloud)syncNow()
 }
 function finish(text){
   panel.close()
@@ -377,6 +596,7 @@ panel.addEventListener('submit',ev=>{
     error.hidden=false;error.textContent=msg;error.scrollIntoView({block:'nearest'})
   }
   const [kind,a,b]=form.dataset.kind.split(':')
+  if(kind==='cloud'||kind==='restore')return prepareConnection(kind,get,form,fail)
   const date=get('date'),title=get('title'),note=get('note')
   if(fields.has('date')&&!validDate(date))return fail('Выберите корректную дату.')
   if(fields.has('title')&&!title)return fail('Заполните название.')
@@ -399,6 +619,7 @@ panel.addEventListener('submit',ev=>{
   }
   if(kind==='visit'){
     const item={date,time:get('time'),title,note}
+    if(data.cloud)item.id=s.visits[a]?.id||newId()
     if(a==='-1')s.visits.push(item);else s.visits[a]=item
   }
   if((kind==='entry'||kind==='visit')&&page()==='calendar'){
@@ -406,6 +627,7 @@ panel.addEventListener('submit',ev=>{
   }
   if(kind==='task'){
     const item={title,done:s[a][b]?.done??false}
+    if(data.cloud)item.id=s[a][b]?.id||newId()
     if(a==='bag')item.group=get('group')
     if(b==='-1')s[a].push(item);else s[a][b]=item
   }
@@ -432,7 +654,7 @@ document.addEventListener('change',async ev=>{
       const parsed=JSON.parse(await file.text())
       if(parsed?.version!==1||typeof parsed.demo!=='boolean'||!isProfile(parsed.profile))throw Error()
       importData={demo:parsed.demo,profile:parsed.profile}
-      confirmAction('Загрузить копию?',`Текущие данные заменятся записями из файла. ${parsed.demo?'Это демо. ':''}Записей в дневнике — ${parsed.profile.entries.length}. ПДР — ${fmt(parsed.profile.due,true)}.`,'Загрузить','replace')
+      confirmAction('Загрузить копию?',`Текущие данные заменятся записями из файла. ${data.cloud?'Синхронизация отключится. Копия в Google останется без изменений. ':''}${parsed.demo?'Это демо. ':''}Записей в дневнике — ${parsed.profile.entries.length}. ПДР — ${fmt(parsed.profile.due,true)}.`,'Загрузить','replace')
     }catch{sheet('Копия не загружена','<p>Проверьте файл. Нужна копия в формате JSON, сохранённая в «Рядом». Текущие данные не изменились.</p>')}
   }
 })
@@ -462,6 +684,17 @@ document.addEventListener('click',ev=>{
     case 'help':helpSheet();break
     case 'close':panel.close();break
     case 'settings':settings();break
+    case 'cloud':cloudForm();break
+    case 'restore':cloudForm(true);break
+    case 'cloudStatus':cloudStatus();break
+    case 'sync':syncNow();break
+    case 'cloudEnable':if(draft)replace(draft);break
+    case 'recovery':showCode(data.cloud);break
+    case 'copyCode':copyCode();break
+    case 'conflict':resolveSheet();break
+    case 'resolve':resolveConflict(a);break
+    case 'disconnect':confirmAction('Отключить синхронизацию?','Записи останутся здесь и в Google. Для повторного подключения сохраните код восстановления.','Отключить','disconnectOK');break
+    case 'disconnectOK':replace({demo:false,profile:s});break
     case 'select':selected=a;month=a.slice(0,7)+'-01';dateChosen=true;render();break
     case 'month':{
       const m=new Date(month)
@@ -484,7 +717,7 @@ document.addEventListener('click',ev=>{
     case 'export':exportData();break
     case 'import':$('#upload').click();break
     case 'replace':replace(importData);importData=null;break
-    case 'reset':confirmAction('Удалить все данные?','Личные записи и настройки будут удалены с этого устройства. Откроется демоверсия.','Удалить','resetOK');break
+    case 'reset':confirmAction('Удалить с устройства?','Личные записи и настройки будут удалены с этого устройства. Откроется демоверсия.'+(data.cloud?' Сохраните код восстановления. Данные в Google останутся, неотправленные правки будут потеряны.':''),'Удалить','resetOK');break
     case 'resetOK':replace({demo:true,profile:sample(d)});break
     case 'begin':replace({demo:false,profile:initial(a)});break
   }
@@ -498,7 +731,19 @@ function refreshDate(){
 }
 setInterval(()=>{if(s.running&&$('#clock'))$('#clock').textContent=timerDisplay()},500)
 setInterval(refreshDate,30000)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshDate()})
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){refreshDate();syncNow()}
+  else if(needsUpload()&&!busy)syncNow()
+})
+window.addEventListener('online',()=>syncNow())
+window.addEventListener('pageshow',ev=>{if(ev.persisted)syncNow()})
+window.addEventListener('pagehide',()=>{if(needsUpload()&&!busy)syncNow()})
+panel.addEventListener('close',()=>{
+  draft=null
+  if(deferred){deferred=false;syncNow()}
+})
+setInterval(()=>{if(!document.hidden)syncNow()},60000)
+if(data.cloud)syncNow()
 render()
 if('serviceWorker' in navigator){
   navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(async reg=>{
